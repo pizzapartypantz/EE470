@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Pet Feeder</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body{font-family:Arial,sans-serif;background:#eef3f7;color:#17202a;max-width:1100px;margin:auto;padding:20px}
+    h1{color:#183b56}.card{background:white;border-radius:10px;padding:20px;margin:18px 0;box-shadow:0 2px 8px #0001}
+    .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}.stat{background:#f5f9fc;padding:14px;border-left:4px solid #245b7a}.label{display:block;color:#52606d}.value{font-size:1.35rem;font-weight:bold;color:#183b56}
+    .charts{display:grid;grid-template-columns:1fr 1fr;gap:18px}.chart{height:330px}.buttons{display:flex;gap:12px;align-items:center;flex-wrap:wrap}button{padding:10px 16px;background:#245b7a;color:white;border:0;border-radius:6px;cursor:pointer}#analysis{white-space:pre-wrap;line-height:1.5}
+    @media(max-width:750px){.charts{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <h1>Smart Pet Feeder</h1>
+  <section class="card"><div class="stats">
+    <div class="stat"><span class="label">Total Consumption Today</span><span class="value" id="today">0 g</span></div>
+    <div class="stat"><span class="label">Consumption Speed Today</span><span class="value" id="todaySpeed">0 g/sec</span></div>
+    <div class="stat"><span class="label">Average Daily Consumption (7 days)</span><span class="value" id="daily">0 g/day</span></div>
+    <div class="stat"><span class="label">Average Consumption Speed</span><span class="value" id="avgSpeed">0 g/sec</span></div>
+  </div></section>
+  <section class="card"><div class="buttons"><button id="refresh">Refresh Data</button><button id="analyze">Analyze Feeding</button><span id="message"></span></div><p id="analysis">Press Analyze Feeding to request a Gemini analysis.</p></section>
+  <section class="charts"><div class="card chart"><canvas id="foodChart"></canvas></div><div class="card chart"><canvas id="durationChart"></canvas></div></section>
+  <script>
+    let foodChart, durationChart;
+    const $ = id => document.getElementById(id);
+    const format = (n, digits=1) => Number(n || 0).toFixed(digits);
+    async function loadData(){
+      $('message').textContent='Loading...';
+      try{
+        const response=await fetch('feeding_data.php?ts='+Date.now());
+        if(!response.ok) throw new Error();
+        const data=await response.json(), s=data.stats;
+        $('today').textContent=format(s.today_consumption_g)+' g';
+        $('todaySpeed').textContent=format(s.today_speed_g_sec,2)+' g/sec';
+        $('daily').textContent=format(s.average_daily_7d_g)+' g/day';
+        $('avgSpeed').textContent=format(s.average_speed_7d_g_sec,2)+' g/sec';
+        const ate=data.events.filter(e=>e.code===1);
+        const labels=ate.map(e=>new Date(e.recorded_at.replace(' ','T')).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+        const common={responsive:true,maintainAspectRatio:false,scales:{y:{beginAtZero:true}}};
+        if(foodChart) foodChart.destroy(); if(durationChart) durationChart.destroy();
+        foodChart=new Chart($('foodChart'),{type:'bar',data:{labels,datasets:[{label:'Food Consumed (g)',data:ate.map(e=>e.ATE_g),backgroundColor:'#4f8bb3'}]},options:{...common,plugins:{title:{display:true,text:'Food Consumed Over Time'}}}});
+        durationChart=new Chart($('durationChart'),{type:'bar',data:{labels,datasets:[{label:'Feeding Duration (sec)',data:ate.map(e=>e.duration_s),backgroundColor:'#7aa66d'}]},options:{...common,plugins:{title:{display:true,text:'Feeding Duration Over Time'}}}});
+        $('message').textContent='Updated '+new Date().toLocaleTimeString();
+      }catch(e){$('message').textContent='Unable to load feeding data.';}
+    }
+    async function analyze(){
+      $('analysis').textContent='Analyzing recent feeding events...';
+      try{const r=await fetch('analyze.php?ts='+Date.now()), d=await r.json(); $('analysis').textContent=d.ok?d.analysis:(d.message||'AI analysis is currently unavailable. Please try again.');}
+      catch(e){$('analysis').textContent='AI analysis is currently unavailable. Please try again.';}
+    }
+    $('refresh').addEventListener('click',loadData); $('analyze').addEventListener('click',analyze); loadData(); setInterval(loadData,15000);
+  </script>
+</body>
+</html>
